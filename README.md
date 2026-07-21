@@ -38,11 +38,16 @@ extraction, import resolution, search pagination, and response budgeting. CI run
 on Ubuntu + Windows across Node 20 and 22. There are no network calls anywhere in
 `src/` — nothing leaves the machine.
 
+Measured against a real project: a file skeleton cost **~33× fewer tokens** than
+reading the file, a full navigation task **~8× fewer**, and the same task run
+end-to-end came in **~29% cheaper** per session. That's one repo and a single A/B
+run rather than a proper benchmark — directionally right, not a guarantee.
+
 > **Next up:** the parser is regex heuristics rather than an LSP, so
 > `find_references` matches textually and can surface same-named symbols —
 > `src/parser.ts` is already the seam for a tree-sitter backend. Also on the list:
-> test coverage for the remaining tools, a real token-savings benchmark, and an
-> npm release.
+> test coverage for the remaining tools, repeated benchmark runs across more
+> repos, and an npm release.
 
 ### Portfolio Analyzer
 **Java · Spring Boot · React**
