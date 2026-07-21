@@ -1,8 +1,8 @@
 <h1 align="center">Siddhu Kaushik</h1>
 
 <p align="center">
-  I build local-first developer and personal-finance tools —<br>
-  things that run on your own machine and don't phone home.
+  I build local-first systems — trading, personal finance, developer tooling —<br>
+  that run on your own machine and don't hand your data to anyone else.
 </p>
 
 <p align="center">
@@ -18,8 +18,8 @@
 ---
 
 These are personal projects and the repos are **private**, so nothing below is
-linked. They're all pre-1.0 — I've noted what's solid and what's still on the
-list to improve.
+linked. They're pre-1.0 — for each one I've written what the hard problem was,
+how it's built, and what I'd still call unfinished.
 
 ---
 
@@ -29,154 +29,286 @@ list to improve.
 
 ### The problem
 
-A coding agent asked a narrow question — *"what calls this function?"* — will
-usually answer it the expensive way: open the file, read all 800 lines, find the
-one that mattered. Do that four times in a session and most of the context window
-is spent on code that was never relevant. Worse, that context is re-read on every
-subsequent turn, so a single wasteful read keeps charging rent for the rest of
-the session.
+A coding agent asked a narrow question — *"what calls this function?"* — usually
+answers it the expensive way: open the file, read all 800 lines, use one. Do that
+four times and most of the context window is spent on code that was never
+relevant. Worse, context is re-read every turn, so one wasteful read keeps
+charging rent for the rest of the session.
 
 ### The approach
 
-CodeGlance gives the agent a way to ask precisely. A file skeleton instead of a
-file. A line range instead of a module. One symbol's body instead of its
-neighbourhood. A list of `path:line:col` locations instead of the files that
-contain them. Twenty tools, all shaped around the same idea: *return the answer,
-not the haystack.*
-
-The headline one is `get_context` — a single call that assembles a symbol's
-definition, signature, callers, imports, and dependents into one bounded brief,
-replacing what would otherwise be five round-trips of the agent groping around.
+Give the agent a way to ask precisely. A file skeleton instead of a file. A line
+range instead of a module. One symbol's body instead of its neighbourhood. A list
+of `path:line:col` instead of the files containing them. Twenty tools, one idea:
+*return the answer, not the haystack.* The headline tool, `get_context`, assembles
+a symbol's definition, signature, callers, imports and dependents into a single
+bounded brief — five round-trips collapsed into one.
 
 ### How it differs
-
-There are a few honest ways to solve this, and they trade against each other:
 
 | Approach | Strength | Cost |
 |---|---|---|
 | **Pack the whole repo into the prompt** | Trivial, nothing to build | Spend scales with repo size, not question size |
-| **Embeddings / semantic search** | Finds things by meaning | Heavy dependencies, an index that drifts, fuzzy answers to exact questions |
+| **Embeddings / semantic search** | Finds things by meaning | Heavy deps, an index that drifts, fuzzy answers to exact questions |
 | **Language servers / tree-sitter** | Genuinely precise | A grammar or server per language, real install weight |
 | **CodeGlance** | Installs instantly, offline, zero config, no native deps | Regex heuristics — less precise than a real parser |
 
-I picked the last row deliberately. The whole value proposition is that it starts
-in a second, runs entirely offline, and needs no configuration — and per-language
-grammars would have traded that away. **That's a real trade, not a free win:** if
-you need go-to-definition to be exactly right every time, a language server will
-beat this. CodeGlance is built for the common case of an agent orienting itself
-in a codebase, where "the right line, cheaply" beats "the perfect line, slowly."
+I took the last row deliberately: starting in a second and running offline *is*
+the value, and per-language grammars would have traded it away. **That's a real
+trade, not a free win** — if you need go-to-definition exactly right every time, a
+language server beats this.
 
-### The architecture, briefly
+### Architecture
 
-The design is four decisions stacked on each other:
+Four decisions stacked. **A persistent index invalidated by mtime**, so refreshing
+re-parses only what changed and stays cheap enough to run constantly. **A parser
+seam rather than a parser commitment** — extraction sits behind a `Parser`
+interface, so tree-sitter can drop in later without touching a tool or the index
+format; the weakness is quarantined in one file. **Budgeting on every response**,
+because an aggregator that returns everything is just a new way to waste context —
+sections are opt-in, callers capped, size bounded, and every cap that trips says
+so out loud (`showing 3 of 68`). A tool that silently truncates is worse than one
+that over-returns, because the model can't tell. **The discipline ships with the
+server** via MCP's `instructions` channel, so knowing *when* to skeleton instead
+of read travels with it instead of sitting in a README nobody feeds the model.
 
-**A persistent index, invalidated by mtime.** Symbols and imports are parsed once
-into `.codeglance/index.json`. Refreshing only re-parses files that actually
-changed, which makes re-indexing cheap enough to run constantly rather than treat
-as setup.
-
-**A parser seam, not a parser commitment.** Extraction sits behind a `Parser`
-interface chosen at runtime. Regex is what ships; a tree-sitter backend can drop
-in later without touching a single tool or changing the index format. The
-limitation is contained to one file by design.
-
-**Budgeting on every response.** An aggregator that returns everything is just a
-new way to waste context. So sections are opt-in, callers are capped, and the
-whole response is bounded — and **every cap that trips says so out loud**
-(`showing 3 of 68`, `truncated at maxChars=…`). A tool that silently drops data
-is worse than one that returns too much, because the model can't tell it happened.
-
-**The discipline ships with the server.** Knowing *when* to reach for a skeleton
-instead of a read is most of the benefit, so that guidance is served through MCP's
-`instructions` channel — every client injects it automatically. It isn't advice
-sitting in a README nobody pipes into the model.
-
-Just as telling is what got **rejected**: symbol-ID dictionaries (MCP has no
+What got **rejected** is as telling: symbol-ID dictionaries (MCP has no
 client-side expansion, so the model burns a call resolving an opaque token),
-token-budget estimators (`chars/4` lies across tokenizers, and silently
-compressing on a bad estimate drops data the model needed), and "already sent, see
-response #5" caching (after context compaction the referent is gone). Each was
-plausible and each fails under MCP's actual execution model.
+token-budget estimators (`chars/4` lies across tokenizers), and "see response #5"
+caching (after compaction the referent is gone).
 
 ### What it's worth
 
-Measured against a real project: a skeleton cost **~33× fewer tokens** than
-reading the file, a full navigation task **~8× fewer**, and the same task
-end-to-end came in **~29% cheaper** per session. The gap between 8× and 29% is
-the honest part — a session is mostly fixed overhead that CodeGlance never
+Measured on a real project: a skeleton cost **~33× fewer tokens** than reading the
+file, a navigation task **~8× fewer**, the same task end-to-end **~29% cheaper**.
+The gap is the honest part — a session is mostly fixed overhead CodeGlance never
 touches, so it only shaves the file-reading slice. One repo, one A/B run,
-self-measured: directionally right, not a benchmark.
+self-measured: directional, not a benchmark. 47 unit tests, CI on Ubuntu +
+Windows across Node 20/22, and zero network calls in `src/` — verifiable with one
+grep.
 
-47 unit tests cover symbol extraction across six language families, brace- and
-indentation-scoped block extraction, import resolution, search pagination and
-budgeting. CI runs on Ubuntu and Windows across Node 20 and 22. There are no
-network calls anywhere in `src/` — nothing leaves the machine, and that one you
-can verify with a single grep.
-
-> **Next up:** the tree-sitter backend the seam was built for, test coverage for
-> the tools that only have manual exercise today, repeated benchmarks across more
-> repos, and an npm release.
+> **Next up:** the tree-sitter backend the seam exists for, coverage for tools
+> that only have manual exercise, repeated benchmarks, an npm release.
 
 ---
 
-## Also building
+# Portfolio Analyzer
 
-### Portfolio Analyzer
-**Java · Spring Boot · React**
+**Java · Spring Boot · React · Zerodha Kite**
 
-A portfolio dashboard wired to the **Zerodha** API for live holdings and
-positions, layered with market and global news, generating daily P&L and risk
-write-ups via an LLM, with delivery over email and Slack. The broker layer is
-adapter-shaped, so it extends to any brokerage that exposes an API.
+### The problem
 
-Structurally the most complete thing here — separate backend and frontend CI, an
-e2e workflow, and Docker Compose for local infra.
+Two failure modes bracket retail algo trading. Dashboards are read-only, so you
+still execute by hand and lose the discipline. Naive bots do the opposite — a
+signal fires and the order goes out against a price that may be thirty seconds
+stale, on a spread nobody checked, at a size nobody sized. The gap between
+*deciding* to trade and *placing* that trade is where retail systems quietly lose
+money.
 
-> **Worth knowing:** it reads and summarizes, it does not place orders. None of
-> its output is financial advice, and LLM-written analysis deserves verification
-> before you act on it. Single-user today; multi-tenancy and more broker adapters
-> are the natural next step.
+### The approach
 
-### FinPulse — `finance-tracker`
-**Node.js · SQLite · browser extension**
+An autonomous platform where the decision layer and the execution layer are
+separate, and everything crossing between them passes a guard. It runs a
+scheduled trading cycle, an LLM deliberation layer that reasons over holdings,
+market data and news and writes its reasoning to a ledger, backtesting, live price
+streaming over WebSocket, and daily P&L and risk reporting to email and Slack.
 
-A local personal-finance command center: accounts, spend, EMIs, dues, cashback
-optimization, savings coaching. Backend, a shared API contract, and a browser
-extension in one repo, with everything in a local SQLite file via Node's built-in
-`node:sqlite` — no database server, no hosted account, no data leaving the laptop.
+**`algo.mode=paper` is the default — simulated fills on live prices.
+`algo.mode=live` places real orders through Zerodha.** That switch is the whole
+safety story, and it defaults to the safe side.
 
-> **Next up:** categorization and cashback rules are heuristics and mis-bucket
-> some transactions; refining those, plus a test suite and CI, is the current
-> focus.
+### How it differs
 
-### Folio
-**Python · JavaScript · Windows launcher**
+The interesting part isn't the signals, it's `ExecutionGuard` — a layer sitting
+between every decision and the broker that **fails closed**:
 
-A local, private workspace for documents, PDFs, and simple sheets, wrapped so it
-opens like a desktop app rather than a browser tab. The server binds to
-`127.0.0.1` only. The launcher picks a genuinely free port and health-checks the
-server before opening the window — a small detail, but it's the difference
-between an app that opens and one that strands you on a bad port.
+- **Re-quotes at order time** from the freshest source — live tick (≤10s), else a
+  fresh REST quote, else a ≤30s tick. Nothing fresher than 30s and the trade is
+  **rejected**, never placed on stale data.
+- **Spread gate** — aborts when the bid-ask spread exceeds 0.15% of LTP. When
+  order-book depth isn't available the gate is skipped *loudly*, logged, never
+  silently.
+- **Drift rules** — a volatility burst aborts; if price has drifted toward the
+  target, R:R is recomputed against the *original* structural stop and target, and
+  the trade dies below 1.8.
+- **Risk-based sizing** — quantity derived from actual rupee risk against the
+  re-quoted stop distance, so drift automatically shrinks size at constant risk.
 
-> **Next up:** PDF editing is the least finished surface, and setup is currently
-> Windows-only (PowerShell + `.vbs` launcher). Cross-platform packaging is the
-> obvious follow-on.
+Most retail bots have none of this. Every one of those rules is a decision to
+*not* trade, which is the expensive kind of discipline to build.
 
-### Salesforce — `mystart`, `my-sfdx`
-**Apex · LWC · SFDX**
+### Architecture
 
-Org configuration, permission-model and sharing setup, Lightning Web Components,
-and data-generation tooling. Scratch-org and learning work rather than a shipped
-product.
+Spring Boot backend with a deliberately partitioned scheduler — a slow news or AI
+call must never block the trading cycle, so they run on separate pools. LLM usage
+sits under a hard daily call budget. WebAuthn for auth, WebSocket price streaming,
+React front end, Docker Compose for local infra, and separate backend, frontend
+and e2e CI workflows.
+
+> **Worth knowing:** in live mode this places real orders with real money, and no
+> guard makes that safe — it makes it *less unsafe*. Nothing it produces is
+> financial advice, and LLM-written analysis can be confidently wrong about
+> causation between a headline and a price move. Single-user today; the broker
+> layer is adapter-shaped, so other brokerages with an API are the natural next
+> step.
+
+---
+
+# FinPulse — `finance-tracker`
+
+**Node.js · SQLite · browser extension · React**
+
+### The problem
+
+Aggregators want your bank credentials handed to a third party. Spreadsheets
+avoid that but can't tell a transfer from a purchase — so moving ₹50,000 between
+your own accounts shows up as both income and spending, and every total downstream
+is wrong. Across 10+ Canadian accounts and cards, that error compounds fast.
+
+### The approach
+
+One local app that ingests from four collectors — a browser extension, an email
+alert parser, a statement drop folder, and manual entry — normalizes everything
+into a local SQLite file, and computes spend, EMIs, dues, cashback and savings
+coaching on top. No hosted service, no vendor holding credentials, data in a file
+on the laptop via Node's built-in `node:sqlite`.
+
+### How it differs
+
+Two mechanisms carry most of the value:
+
+**Idempotent ingest.** Every transaction's primary key is
+`sha256(account|date|amount|description)`. Re-import the same CSV, or let the
+extension read the same page twice, and the duplicate collapses. Ingest becomes
+safe to repeat — which matters enormously when the collectors are scrapers.
+
+**The transfer matcher.** After every ingest it looks for opposite-sign,
+same-amount transactions across two of your own accounts within a ±4 day window,
+cross-checked against description patterns (`INTERAC`, `E-TFR`, credit-card
+payments from chequing). Matches are tagged with a shared `transfer_pair_id` and
+excluded from both spend and income. Interac to *other people* stays real spend;
+received stays income. Genuinely ambiguous ones go to a **review queue** rather
+than being guessed — the system declines to be confidently wrong.
+
+Income modelling handles hourly pay (rate × average hours, business-hour aware)
+alongside fixed salary, because "what will I actually be paid" is not a constant
+for everyone.
+
+### Architecture
+
+Express API over SQLite, with the ingest pipeline, insights engines and dues
+scheduler behind it; React + react-three-fiber front end fed live over SSE. The
+build is split into ownership lanes — backend, shared and extension on one side,
+frontend on the other — with `shared/api-contract.md` as the single interface
+between them and a rule that nobody edits outside their lane. It's a
+merge-conflict-avoidance strategy for parallel agent work, and it held.
+
+> **Next up:** categorization and cashback rules are heuristics and do mis-bucket
+> transactions; refining those, plus a test suite and CI, is the current focus.
+
+---
+
+# Folio
+
+**Python · JavaScript · PDF.js**
+
+### The problem
+
+Editing a PDF usually means uploading a document — often the sensitive kind, a
+contract, a statement, an ID — to a stranger's server. The offline alternative is
+a heavyweight suite with forty panels when you needed to erase a line and sign.
+
+### The approach
+
+A local workspace for documents, PDFs and simple sheets that opens like a desktop
+app rather than a browser tab. The server binds to `127.0.0.1` only; nothing you
+open or write leaves the machine. The PDF editor is deliberately five tools —
+Edit text, Add text, Erase, Redact, Sign — with everything rarer behind a **More**
+menu, and only the active tool's controls on screen.
+
+### How it differs
+
+**Redaction that actually redacts.** Drawing a black rectangle over text is the
+common implementation and it's security theatre — the text sits underneath, still
+extractable by anyone who selects it. Folio's Redact *flattens the affected page*
+so the covered content is genuinely gone, and it's a separate tool from Erase
+(a sampling brush for cosmetic cleanup) precisely because conflating the two is
+how people leak documents.
+
+**Honest font reporting.** When replacing text it tells you which case you're in —
+exact installed font, exact embedded glyph, closest metric match, or fallback —
+instead of silently substituting and letting you discover the mismatch after
+saving. It waits for PDF.js font metadata rather than falling back early.
+
+**A launcher that doesn't strand you.** It picks a genuinely free port instead of
+guessing a fixed one, then health-checks that the server responds *before* opening
+a window — the difference between an app that opens and one that hangs on a port
+some other process took.
+
+### Architecture
+
+Python standard library only — `http.server` with a quiet handler, no framework,
+no pip install — plus a vanilla-JS front end with a PWA manifest so it can be
+installed to the taskbar. The dependency count is close to zero by design: this
+is software meant to still run in five years without a package audit.
+
+> **Next up:** PDF editing is the least finished surface and carries its own
+> written audit of the gaps. Setup is Windows-only today (PowerShell +
+> `.vbs` launcher); cross-platform packaging is the obvious follow-on.
+
+---
+
+# Apex Capital Hub — `mystart`
+
+**Salesforce · Apex · LWC · Experience Cloud**
+
+### The problem
+
+Private-capital fund administration is a visibility problem before it's a data
+problem. A General Partner sees everything; an analyst sees fund performance but
+not investor identities; a Limited Partner must see **their own** commitments,
+capital calls and distributions and absolutely nobody else's. Get that wrong and
+you've shown one investor another's position.
+
+### The approach
+
+A fund-administration app across nine custom objects — Fund, Investor,
+Commitment, Capital Call (and lines), Distribution (and lines), Investment,
+Valuation — with an LP portal on Experience Cloud, an LP dashboard and capital-
+raise components in LWC, and batch tooling to generate realistic test data.
+
+### How it differs
+
+Access is modelled as four graduated permission sets — GP, Investor Relations,
+Analyst, LP — rather than one admin profile and hope. The Analyst set is the
+telling one: full CRUD on Fund, Investment and Valuation, read-only on the
+investor-facing objects. On top of that sits an Apex sharing handler that grants
+LP record access programmatically, because declarative sharing alone doesn't
+express "this partner, these commitments, nothing adjacent."
+
+### Architecture
+
+Built on **fflib Apex Enterprise Patterns** — a full separation into Application
+factory, Domain, Selector, Service and Unit of Work layers, rather than business
+logic accumulating inside triggers. Each object gets a thin trigger handler
+delegating into domain classes; queries are confined to selectors; writes go
+through a unit of work. It's more ceremony than a small org needs, and it's the
+right call the moment sharing rules and financial records are involved.
+
+> **Worth knowing:** seven Apex test classes cover the service and sharing layers;
+> coverage isn't uniform across the object model yet, and broadening it is the
+> next task.
 
 ---
 
 ## Roughly what I reach for
 
 **Languages** TypeScript · Java · JavaScript · Python · Apex
-**Backend** Spring Boot · Node.js · SQLite · Docker
-**Frontend** React · Lightning Web Components
-**Tooling** Vitest · GitHub Actions · Model Context Protocol
+**Backend** Spring Boot · Node.js · Express · SQLite · Docker
+**Frontend** React · react-three-fiber · Lightning Web Components
+**Practices** fflib enterprise patterns · fail-closed execution guards ·
+idempotent ingest · contract-first module boundaries
+**Tooling** Vitest · JUnit · GitHub Actions · Model Context Protocol
 
 ---
 
