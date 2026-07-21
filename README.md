@@ -107,15 +107,19 @@ money.
 
 ### The approach
 
-An autonomous platform where the decision layer and the execution layer are
-separate, and everything crossing between them passes a guard. It runs a
-scheduled trading cycle, an LLM deliberation layer that reasons over holdings,
-market data and news and writes its reasoning to a ledger, backtesting, live price
+**This one executes.** It is not a dashboard that suggests trades — it places
+orders through the Zerodha Kite API: entry, stop-loss, GTT orders, position
+management and exits, on its own, on a scheduled trading cycle. The decision layer
+and the execution layer are separate services, and everything crossing between
+them passes a guard.
+
+Around that sits an LLM deliberation layer that reasons over holdings, market data
+and news and writes its reasoning to a ledger, plus backtesting, live price
 streaming over WebSocket, and daily P&L and risk reporting to email and Slack.
 
-**`algo.mode=paper` is the default — simulated fills on live prices.
-`algo.mode=live` places real orders through Zerodha.** That switch is the whole
-safety story, and it defaults to the safe side.
+**`algo.mode=paper` is the default — simulated fills against live prices.
+`algo.mode=live` sends real orders with real money.** One property is the entire
+boundary between the two, and it defaults to the safe side.
 
 ### How it differs
 
