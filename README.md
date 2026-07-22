@@ -22,6 +22,7 @@ linked. They're pre-1.0 — for each one I've written what the hard problem was,
 how it's built, and what I'd still call unfinished.
 
 ---
+# Slimdex mcp
 Slimdex — slimdex-mcp
 TypeScript · Model Context Protocol server · MIT
 
