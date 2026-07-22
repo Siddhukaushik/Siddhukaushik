@@ -23,7 +23,7 @@ how it's built, and what I'd still call unfinished.
 
 ---
 
-# CodeGlance — `codeglance-mcp`
+# Slimdex — `slimdex-mcp`
 
 **TypeScript · Model Context Protocol server · MIT**
 
@@ -51,7 +51,7 @@ bounded brief — five round-trips collapsed into one.
 | **Pack the whole repo into the prompt** | Trivial, nothing to build | Spend scales with repo size, not question size |
 | **Embeddings / semantic search** | Finds things by meaning | Heavy deps, an index that drifts, fuzzy answers to exact questions |
 | **Language servers / tree-sitter** | Genuinely precise | A grammar or server per language, real install weight |
-| **CodeGlance** | Installs instantly, offline, zero config, no native deps | Regex heuristics — less precise than a real parser |
+| **Slimdex** | Installs instantly, offline, zero config, no native deps | Regex heuristics — less precise than a real parser |
 
 I took the last row deliberately: starting in a second and running offline *is*
 the value, and per-language grammars would have traded it away. **That's a real
@@ -81,7 +81,7 @@ caching (after compaction the referent is gone).
 
 Measured on a real project: a skeleton cost **~33× fewer tokens** than reading the
 file, a navigation task **~8× fewer**, the same task end-to-end **~29% cheaper**.
-The gap is the honest part — a session is mostly fixed overhead CodeGlance never
+The gap is the honest part — a session is mostly fixed overhead Slimdex never
 touches, so it only shaves the file-reading slice. One repo, one A/B run,
 self-measured: directional, not a benchmark. 47 unit tests, CI on Ubuntu +
 Windows across Node 20/22, and zero network calls in `src/` — verifiable with one
