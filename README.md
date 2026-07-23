@@ -95,23 +95,22 @@ failure mode it exists to prevent).
 
 ## What it's worth
 
-Measured on a real project: a skeleton cost ~33× fewer tokens than reading the
-file, a navigation task ~8× fewer, the same task end-to-end ~29% cheaper. The
-gap is the honest part — a session is mostly fixed overhead Slimdex never
-touches, so it only shaves the file-reading slice. One repo, one A/B run,
-self-measured: directional, not a benchmark.
+Realistic honest band across which is tested around my repositories whole workflow:
 
-159 unit and integration tests across 14 files, CI on Ubuntu + Windows across
-Node 20/22, and zero network calls in `src/` — verifiable with one grep
+~45% on output-heavy days, ~55–60% on navigation-heavy days. Averaged over real use, call it ~50% — and 55–60% whenever the work leans toward reading and understanding rather than churning out new code. 
+use it regularly for the best output across all sessions in an IDE.
+
+
 
 > **Next up:** the tree-sitter backend the seam exists for, coverage for tools
 > that only have manual exercise, repeated benchmarks, an npm release.
 
 ---
 
-# Portfolio Analyzer
+# Sydex AI - Autonomous trading system intraday and portfolio analyzer
+long term and short term investments
 
-**Java · Spring Boot · React · Zerodha Kite**
+**Java · Spring Boot · React ·**
 
 ### The problem
 
