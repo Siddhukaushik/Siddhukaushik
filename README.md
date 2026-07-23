@@ -281,6 +281,7 @@ is software meant to still run in five years without a package audit.
 # Apex Capital Hub — `mystart`
 
 **Salesforce · Apex · LWC · Experience Cloud**
+Note: This is my training repository to learn things not actual implementation
 
 ### The problem
 
