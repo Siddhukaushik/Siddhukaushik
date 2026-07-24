@@ -1,5 +1,5 @@
 <h1 align="center">Siddhu Kaushik</h1>
-<h1>Most of my commits land in private repos, so the contribution graph is a poor proxy for what I'm working on.</h1>
+<h1>Most of my commits land in private repos. one day will make all the repositaries public once they ready, and Many more ideas are still being built. </h1>
 
 <p align="center">
   I build local-first systems — trading, personal finance, developer tooling —<br>
