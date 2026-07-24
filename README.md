@@ -1,5 +1,5 @@
 <h1 align="center">Siddhu Kaushik</h1>
-<h1> align="center">Most of my commits land in private repos, so the contribution graph is a poor proxy for what I'm working on.</h1>
+<h1>Most of my commits land in private repos, so the contribution graph is a poor proxy for what I'm working on.</h1>
 
 <p align="center">
   I build local-first systems — trading, personal finance, developer tooling —<br>
@@ -235,15 +235,16 @@ merge-conflict-avoidance strategy for parallel agent work, and it held.
 
 ### The problem
 
-Editing a PDF usually means uploading a document — often the sensitive kind, a
-contract, a statement, an ID — to a stranger's server. The offline alternative is
-a heavyweight suite with forty panels when you needed to erase a line and sign.
+Editing a PDF usually means a paid membership, and uploading a document — often the sensitive kind, a contract, a statement, an ID — to a stranger's server.
+The offline alternative is a heavyweight suite with forty panels when you needed to erase a line and sign.
+
+This does more than either. It runs locally — your documents are processed on your own machine, not parked on someone else's server — and it's free, no membership wall between you and the edit you need.
+And it isn't just PDFs: the same tool handles [Word docs / images / scans — fill in the actual formats] without switching apps for each file type.
 
 ### The approach
 
 A local workspace for documents, PDFs and simple sheets that opens like a desktop
-app rather than a browser tab. The server binds to `127.0.0.1` only; nothing you
-open or write leaves the machine. The PDF editor is deliberately five tools —
+app rather than a browser tab. Nothing you open or write leaves the machine. The PDF editor is deliberately five tools —
 Edit text, Add text, Erase, Redact, Sign — with everything rarer behind a **More**
 menu, and only the active tool's controls on screen.
 
@@ -282,7 +283,7 @@ is software meant to still run in five years without a package audit.
 # Apex Capital Hub — `mystart`
 
 **Salesforce · Apex · LWC · Experience Cloud**
-Note: This is my training repository to learn things not actual implementation
+<h1>Note: This is my training repository to learn things not actual implementation</h1>
 
 ### The problem
 
