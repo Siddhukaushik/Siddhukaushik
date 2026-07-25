@@ -108,70 +108,129 @@ use it regularly for the best output across all sessions in an IDE.
 
 ---
 
-# Sydex AI - Autonomous trading system intraday and portfolio analyzer
-long term and short term investments
+# Sydex AI — autonomous trading system and long-horizon portfolio brain
 
-**Java · Spring Boot · React ·**
+**Java · Spring Boot · React · PostgreSQL · multi-provider LLM**
 
 ### The problem
 
-Two failure modes bracket retail algo trading. Dashboards are read-only, so you
-still execute by hand and lose the discipline. Naive bots do the opposite — a
-signal fires and the order goes out against a price that may be thirty seconds
+Two failure modes bracket retail investing software, and almost every product
+picks one.
+
+Dashboards are read-only. They show you a beautiful chart and leave the actual
+decision — and the discipline — to you at 9:20am. Naive bots do the opposite: a
+signal fires and an order goes out against a price that may be thirty seconds
 stale, on a spread nobody checked, at a size nobody sized. The gap between
-*deciding* to trade and *placing* that trade is where retail systems quietly lose
-money.
+*deciding* to trade and *placing* that trade is where retail systems quietly
+lose money.
+
+And on the investing side, the tooling is worse. Goal calculators ask for an
+expected return you have no way to justify, then produce a monthly number with
+no connection to what you actually own. Nothing tells you that the goal is
+unreachable. Nothing tells you which of your holdings is quietly working
+against it.
 
 ### The approach
 
-**This one executes.** It is not a dashboard that suggests trades — it places
-orders through the Zerodha Kite API: entry, stop-loss, GTT orders, position
-management and exits, on its own, on a scheduled trading cycle. The decision layer
-and the execution layer are separate services, and everything crossing between
-them passes a guard.
+**It executes, and it explains.** Not a dashboard that suggests — it places
+entries, stop-losses, resting/OCO exit orders and position management on its own
+schedule, and every order crosses a guard that is allowed to say no.
 
-Around that sits an LLM deliberation layer that reasons over holdings, market data
-and news and writes its reasoning to a ledger, plus backtesting, live price
-streaming over WebSocket, and daily P&L and risk reporting to email and Slack.
+Alongside that sits the part most trading systems don't have: a long-horizon
+investor brain that you talk to in plain sentences. *"I want 10 crores in 15
+years."* It computes the return that actually requires, checks it against the
+real compounding history of what you own, tells you plainly when the answer is
+"not with this portfolio", and hands back a plan you can edit line by line
+before anything is saved.
 
 **`algo.mode=paper` is the default — simulated fills against live prices.
 `algo.mode=live` sends real orders with real money.** One property is the entire
-boundary between the two, and it defaults to the safe side.
+boundary, and it defaults to the safe side.
 
 ### How it differs
 
-The interesting part isn't the signals, it's `ExecutionGuard` — a layer sitting
-between every decision and the broker that **fails closed**:
+**The guard that fails closed.** Between every decision and the broker sits
+`ExecutionGuard`, which re-quotes from the freshest source (live tick ≤10s, else
+fresh REST, else a ≤30s tick — nothing fresher, no trade), aborts on a spread
+above 0.15% of LTP, kills the trade when a volatility burst hits or when drift
+drops risk:reward below 1.8 against the *original* structural levels, and sizes
+by real rupee risk so drift automatically shrinks the position at constant risk.
 
-- **Re-quotes at order time** from the freshest source — live tick (≤10s), else a
-  fresh REST quote, else a ≤30s tick. Nothing fresher than 30s and the trade is
-  **rejected**, never placed on stale data.
-- **Spread gate** — aborts when the bid-ask spread exceeds 0.15% of LTP. When
-  order-book depth isn't available the gate is skipped *loudly*, logged, never
-  silently.
-- **Drift rules** — a volatility burst aborts; if price has drifted toward the
-  target, R:R is recomputed against the *original* structural stop and target, and
-  the trade dies below 1.8.
-- **Risk-based sizing** — quantity derived from actual rupee risk against the
-  re-quoted stop distance, so drift automatically shrinks size at constant risk.
+It also enforces a **minimum stop distance of 1.5×ATR** — the same rule the
+backtester uses. That sounds like a detail. It isn't: when the live path accepts
+a stop the backtest would never have taken, every backtest number you have
+describes a strategy that never actually runs. Most systems never notice this
+divergence because nothing checks the two against each other.
 
-Most retail bots have none of this. Every one of those rules is a decision to
-*not* trade, which is the expensive kind of discipline to build.
+Every one of those rules is a decision to *not* trade, which is the expensive
+kind of discipline to build.
+
+**A swarm, not a prompt.** Decisions pass through specialised agents that can
+veto each other — a quantitative screen, a risk officer, and a news scout that
+reads *regional-language* Indian press most systems never touch, translates it,
+and scores urgency. Disagreement is recorded, not averaged away.
+
+**A brain that remembers being wrong.** At the end of each session the system
+debriefs itself: what it did, what it should not repeat, what worked. Those
+lessons are injected into the next session's decisions, and outcomes are keyed
+by market regime, so "what usually happens to this setup in a choppy tape" is
+answered from its own history rather than a hunch. It has caught its own bugs
+this way — including an order-retry loop and a contradiction between the macro
+regime label and the per-stock one.
+
+**A doctrine library with a token budget.** Trading knowledge lives in versioned
+markdown modules, and each decision type loads only the ones it needs. The
+premise is that the model already knows the canon from training — these modules
+*activate* the right part of it. Every module ends in **disqualifiers**: the
+conditions under which its own playbook must not be used. Knowing when a play is
+off is worth more than the play.
+
+**Anything, anywhere.** Equities, ETFs, index and mutual fund schemes,
+commodities and global indices resolve through one history pipeline, so the same
+analysis works on a domestic small-cap, gold, or a US index.
+
+### In plain terms
+
+Most investing apps show you what happened. This one argues with you about what
+to do, and shows its working.
+
+Ask it whether a stock is worth owning and it answers from that company's real
+ten-year record, not a vibe. Ask for ₹10 crores in 15 years and it will tell you
+if that needs a return no asset reliably delivers — most tools quietly assume
+12% and hand you a number. Tell it to split one portfolio across five goals and
+it tracks which shares belong to which, instead of counting the same money five
+times and reporting all five as on track.
+
+And when it recommends selling something, it shows you the tax bill next to the
+recommendation, not in a footnote.
 
 ### Architecture
 
-Spring Boot backend with a deliberately partitioned scheduler — a slow news or AI
-call must never block the trading cycle, so they run on separate pools. LLM usage
-sits under a hard daily call budget. WebAuthn for auth, WebSocket price streaming,
-React front end, Docker Compose for local infra, and separate backend, frontend
-and e2e CI workflows.
+Spring Boot backend with a deliberately partitioned scheduler — a slow news or
+LLM call must never block the trading cycle, so they run on separate pools. LLM
+usage sits under a hard daily call budget, with model tier chosen per task
+(cheap and fast for routine work, the strongest model as an explicit, costed
+opt-in). PostgreSQL for trades, decisions, goals and conversation memory.
+WebAuthn/passkey auth, WebSocket price streaming, React front end, Docker
+Compose for local infra, and separate backend, frontend and e2e CI workflows.
 
-> **Worth knowing:** in live mode this places real orders with real money, and no
-> guard makes that safe — it makes it *less unsafe*. Nothing it produces is
-> financial advice, and LLM-written analysis can be confidently wrong about
-> causation between a headline and a price move. Single-user today; the broker
-> layer is adapter-shaped, so other brokerages with an API are the natural next
-> step.
+Every AI-facing surface computes its numbers in Java *first* and hands them to
+the model as evidence. The model may argue with them out loud; it is never the
+source of an arithmetic figure, and where its own numbers diverge from the
+computed ones, the gap is surfaced rather than silently resolved.
+
+> **Worth knowing:** in live mode this places real orders with real money, and
+> no guard makes that safe — it makes it *less unsafe*. Nothing it produces is
+> financial advice. LLM-written analysis can be confidently wrong, which is
+> exactly why the arithmetic is computed in code and independently re-checkable
+> on demand. Live trading has had limited real-money exposure so far; treat the
+> engine as pre-1.0 and the backtests as evidence about a strategy, not a
+> promise about an account. Single-user today, and broker-agnostic by design —
+> the execution layer is adapter-shaped, so any brokerage with an API is a
+> matter of writing one adapter, and that's the roadmap.
+
+---
+
 
 ---
 
