@@ -112,122 +112,145 @@ use it regularly for the best output across all sessions in an IDE.
 
 **Java · Spring Boot · React · PostgreSQL · multi-provider LLM**
 
-### The problem
+### What nothing else I've found does
+
+I went looking for these in retail tools before building them. If another
+product does any of it, I haven't found it.
+
+**1. The backtest and the live engine are held to the same stop rule.**
+Everywhere else, the backtester uses a disciplined volatility-based stop and the
+live path uses whatever the signal emitted. The moment those diverge, every
+backtest number you own describes a strategy that never actually runs — and
+nothing tells you, because nothing compares them. Here the live guard enforces
+the backtester's own floor (1.5×ATR) and rejects or widens anything tighter.
+
+**2. The AI is never allowed to be the source of a number.**
+Required return, CAGR over both 5 and 10 years, drift, drawdown, real-terms
+erosion — all computed in Java *before* the model sees them. The model reasons
+freely and may argue with the numbers out loud, but where its figures diverge
+from the computed ones, the gap is shown rather than silently resolved. There's
+a re-verify button that recomputes the whole plan independently. Every other
+"AI investing assistant" I've used will happily invent a CAGR.
+
+**3. It tells you the goal is impossible.**
+Ask most calculators for ₹10 crores in 15 years and they quietly assume 12% and
+hand you a monthly figure. This one solves for the return actually required,
+compares it to what your holdings have genuinely delivered, and opens with "not
+with this portfolio" when that's the truth — then proposes a different sleeve
+for it.
+
+**4. Five goals can't spend the same money.**
+Every goal tracker measures each goal against your whole portfolio, so five
+goals and one account report five goals comfortably on track — funded by the
+same rupees. Here shares are attributed to goals by unit count, over-allocation
+is rejected with what's actually free, and whatever is unassigned says so.
+
+**5. It shows the tax bill next to the sell recommendation.**
+Not in a footnote, not after you click through. If it says trim or sell, it
+states what that crystallises — and points out that redirecting new money
+achieves part of the same shift for free.
+
+**6. It remembers being wrong, by market regime.**
+End of session, it debriefs itself — what it did, what not to repeat — and those
+lessons are injected into the next session's decisions, keyed by regime. It has
+caught its own bugs this way: an order-retry loop hammering the same symbol
+eight times, and a contradiction between the macro regime label and the
+per-stock one.
+
+**7. A swarm that's allowed to disagree.**
+Decisions pass specialised agents with veto power — a quantitative screen, a
+risk officer, and a news scout that reads *regional-language* Indian press,
+translates it and scores urgency. Disagreement is recorded, not averaged into
+mush.
+
+---
+
+### The problem it exists for
 
 Two failure modes bracket retail investing software, and almost every product
 picks one.
 
-Dashboards are read-only. They show you a beautiful chart and leave the actual
-decision — and the discipline — to you at 9:20am. Naive bots do the opposite: a
-signal fires and an order goes out against a price that may be thirty seconds
-stale, on a spread nobody checked, at a size nobody sized. The gap between
-*deciding* to trade and *placing* that trade is where retail systems quietly
-lose money.
+Dashboards are read-only — a beautiful chart, and the actual decision left to
+you at 9:20am. Naive bots do the opposite: a signal fires and an order goes out
+against a price that may be thirty seconds stale, on a spread nobody checked, at
+a size nobody sized. The gap between *deciding* to trade and *placing* that
+trade is where retail systems quietly lose money.
 
-And on the investing side, the tooling is worse. Goal calculators ask for an
-expected return you have no way to justify, then produce a monthly number with
-no connection to what you actually own. Nothing tells you that the goal is
-unreachable. Nothing tells you which of your holdings is quietly working
-against it.
+The investing side is worse. Goal calculators ask for an expected return you
+have no basis to justify, then produce a monthly number disconnected from what
+you actually own. Nothing warns you the goal is unreachable. Nothing tells you
+which holding is quietly working against it.
 
 ### The approach
 
 **It executes, and it explains.** Not a dashboard that suggests — it places
-entries, stop-losses, resting/OCO exit orders and position management on its own
-schedule, and every order crosses a guard that is allowed to say no.
+entries, stop-losses, resting/OCO exits and position management on its own
+schedule, and every order crosses a guard allowed to say no.
 
-Alongside that sits the part most trading systems don't have: a long-horizon
-investor brain that you talk to in plain sentences. *"I want 10 crores in 15
-years."* It computes the return that actually requires, checks it against the
-real compounding history of what you own, tells you plainly when the answer is
-"not with this portfolio", and hands back a plan you can edit line by line
-before anything is saved.
+Alongside it, the part most trading systems don't have at all: an investor brain
+you talk to in plain sentences. *"I want 10 crores in 15 years."* It works out
+what that requires, checks it against the real compounding record of what you
+own, and hands back a plan you edit line by line before anything is saved.
 
 **`algo.mode=paper` is the default — simulated fills against live prices.
 `algo.mode=live` sends real orders with real money.** One property is the entire
 boundary, and it defaults to the safe side.
 
-### How it differs
+### The guard, in detail
 
-**The guard that fails closed.** Between every decision and the broker sits
-`ExecutionGuard`, which re-quotes from the freshest source (live tick ≤10s, else
-fresh REST, else a ≤30s tick — nothing fresher, no trade), aborts on a spread
-above 0.15% of LTP, kills the trade when a volatility burst hits or when drift
-drops risk:reward below 1.8 against the *original* structural levels, and sizes
-by real rupee risk so drift automatically shrinks the position at constant risk.
+`ExecutionGuard` sits between every decision and the broker and **fails closed**:
+re-quotes from the freshest source (live tick ≤10s, else fresh REST, else a ≤30s
+tick — nothing fresher, no trade); aborts above a 0.15% spread; kills the trade
+on a volatility burst, or when drift drops risk:reward below 1.8 against the
+*original* structural levels; sizes by real rupee risk so drift automatically
+shrinks the position at constant risk; and enforces the ATR stop floor above.
 
-It also enforces a **minimum stop distance of 1.5×ATR** — the same rule the
-backtester uses. That sounds like a detail. It isn't: when the live path accepts
-a stop the backtest would never have taken, every backtest number you have
-describes a strategy that never actually runs. Most systems never notice this
-divergence because nothing checks the two against each other.
+Every one of those is a decision to *not* trade — the expensive kind of
+discipline to build, and the reason most retail bots skip it.
 
-Every one of those rules is a decision to *not* trade, which is the expensive
-kind of discipline to build.
+### Knowledge, not prompt-stuffing
 
-**A swarm, not a prompt.** Decisions pass through specialised agents that can
-veto each other — a quantitative screen, a risk officer, and a news scout that
-reads *regional-language* Indian press most systems never touch, translates it,
-and scores urgency. Disagreement is recorded, not averaged away.
-
-**A brain that remembers being wrong.** At the end of each session the system
-debriefs itself: what it did, what it should not repeat, what worked. Those
-lessons are injected into the next session's decisions, and outcomes are keyed
-by market regime, so "what usually happens to this setup in a choppy tape" is
-answered from its own history rather than a hunch. It has caught its own bugs
-this way — including an order-retry loop and a contradiction between the macro
-regime label and the per-stock one.
-
-**A doctrine library with a token budget.** Trading knowledge lives in versioned
-markdown modules, and each decision type loads only the ones it needs. The
-premise is that the model already knows the canon from training — these modules
-*activate* the right part of it. Every module ends in **disqualifiers**: the
-conditions under which its own playbook must not be used. Knowing when a play is
-off is worth more than the play.
+Trading knowledge lives in versioned markdown modules under a token budget, and
+each decision type loads only what it needs. The premise: the model already
+knows the canon from training, so these *activate* the right part rather than
+teaching it. Every module ends in **disqualifiers** — when its own playbook must
+not be used. Knowing when a play is off is worth more than the play.
 
 **Anything, anywhere.** Equities, ETFs, index and mutual fund schemes,
 commodities and global indices resolve through one history pipeline, so the same
-analysis works on a domestic small-cap, gold, or a US index.
+analysis runs on a domestic small-cap, on gold, or on a US index.
 
 ### In plain terms
 
 Most investing apps show you what happened. This one argues with you about what
 to do, and shows its working.
 
-Ask it whether a stock is worth owning and it answers from that company's real
-ten-year record, not a vibe. Ask for ₹10 crores in 15 years and it will tell you
-if that needs a return no asset reliably delivers — most tools quietly assume
-12% and hand you a number. Tell it to split one portfolio across five goals and
-it tracks which shares belong to which, instead of counting the same money five
-times and reporting all five as on track.
-
-And when it recommends selling something, it shows you the tax bill next to the
-recommendation, not in a footnote.
+Ask whether a stock is worth owning and it answers from that company's real
+ten-year record, not a vibe. Ask for a number it can't reach and it says so
+first, instead of flattering you with a spreadsheet.
 
 ### Architecture
 
-Spring Boot backend with a deliberately partitioned scheduler — a slow news or
-LLM call must never block the trading cycle, so they run on separate pools. LLM
-usage sits under a hard daily call budget, with model tier chosen per task
-(cheap and fast for routine work, the strongest model as an explicit, costed
-opt-in). PostgreSQL for trades, decisions, goals and conversation memory.
-WebAuthn/passkey auth, WebSocket price streaming, React front end, Docker
-Compose for local infra, and separate backend, frontend and e2e CI workflows.
-
-Every AI-facing surface computes its numbers in Java *first* and hands them to
-the model as evidence. The model may argue with them out loud; it is never the
-source of an arithmetic figure, and where its own numbers diverge from the
-computed ones, the gap is surfaced rather than silently resolved.
+Spring Boot with a deliberately partitioned scheduler — a slow news or LLM call
+must never block the trading cycle, so they run on separate pools. LLM usage
+under a hard daily call budget, with model tier chosen per task (cheap and fast
+for routine work, the strongest model as an explicit, costed opt-in).
+PostgreSQL for trades, decisions, goals and conversation memory. WebAuthn
+passkey auth, WebSocket price streaming, React front end, Docker Compose for
+local infra, separate backend/frontend/e2e CI.
 
 > **Worth knowing:** in live mode this places real orders with real money, and
 > no guard makes that safe — it makes it *less unsafe*. Nothing it produces is
-> financial advice. LLM-written analysis can be confidently wrong, which is
-> exactly why the arithmetic is computed in code and independently re-checkable
-> on demand. Live trading has had limited real-money exposure so far; treat the
-> engine as pre-1.0 and the backtests as evidence about a strategy, not a
-> promise about an account. Single-user today, and broker-agnostic by design —
-> the execution layer is adapter-shaped, so any brokerage with an API is a
-> matter of writing one adapter, and that's the roadmap.
+> financial advice. LLM analysis can be confidently wrong, which is exactly why
+> the arithmetic is computed in code and independently re-checkable on demand.
+> Live trading has had limited real-money exposure so far; treat the engine as
+> pre-1.0 and the backtests as evidence about a strategy, not a promise about an
+> account. Single-user today, and broker-agnostic by design — the execution
+> layer is adapter-shaped, so any brokerage with an API is one adapter away, and
+> that's the roadmap.
+
+---
+
 
 ---
 
