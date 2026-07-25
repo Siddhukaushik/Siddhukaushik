@@ -112,132 +112,134 @@ use it regularly for the best output across all sessions in an IDE.
 
 **Java · Spring Boot · React · PostgreSQL · multi-provider LLM**
 
-### What nothing else I've found does
+## It trades on its own
 
-I went looking for these in retail tools before building them. If another
-product does any of it, I haven't found it.
+Not alerts. Not suggestions. On its own schedule it scans a liquidity-vetted
+universe, forms a thesis, argues with itself about it, sizes the position,
+places the entry, attaches the stop, manages the position while it's open,
+trails the stop, exits, and then reviews what it did that day and carries the
+lesson into tomorrow. No human in the loop at any step.
 
-**1. The backtest and the live engine are held to the same stop rule.**
-Everywhere else, the backtester uses a disciplined volatility-based stop and the
-live path uses whatever the signal emitted. The moment those diverge, every
-backtest number you own describes a strategy that never actually runs — and
-nothing tells you, because nothing compares them. Here the live guard enforces
-the backtester's own floor (1.5×ATR) and rejects or widens anything tighter.
-
-**2. The AI is never allowed to be the source of a number.**
-Required return, CAGR over both 5 and 10 years, drift, drawdown, real-terms
-erosion — all computed in Java *before* the model sees them. The model reasons
-freely and may argue with the numbers out loud, but where its figures diverge
-from the computed ones, the gap is shown rather than silently resolved. There's
-a re-verify button that recomputes the whole plan independently. Every other
-"AI investing assistant" I've used will happily invent a CAGR.
-
-**3. It tells you the goal is impossible.**
-Ask most calculators for ₹10 crores in 15 years and they quietly assume 12% and
-hand you a monthly figure. This one solves for the return actually required,
-compares it to what your holdings have genuinely delivered, and opens with "not
-with this portfolio" when that's the truth — then proposes a different sleeve
-for it.
-
-**4. Five goals can't spend the same money.**
-Every goal tracker measures each goal against your whole portfolio, so five
-goals and one account report five goals comfortably on track — funded by the
-same rupees. Here shares are attributed to goals by unit count, over-allocation
-is rejected with what's actually free, and whatever is unassigned says so.
-
-**5. It shows the tax bill next to the sell recommendation.**
-Not in a footnote, not after you click through. If it says trim or sell, it
-states what that crystallises — and points out that redirecting new money
-achieves part of the same shift for free.
-
-**6. It remembers being wrong, by market regime.**
-End of session, it debriefs itself — what it did, what not to repeat — and those
-lessons are injected into the next session's decisions, keyed by regime. It has
-caught its own bugs this way: an order-retry loop hammering the same symbol
-eight times, and a contradiction between the macro regime label and the
-per-stock one.
-
-**7. A swarm that's allowed to disagree.**
-Decisions pass specialised agents with veto power — a quantitative screen, a
-risk officer, and a news scout that reads *regional-language* Indian press,
-translates it and scores urgency. Disagreement is recorded, not averaged into
-mush.
-
----
-
-### The problem it exists for
-
-Two failure modes bracket retail investing software, and almost every product
-picks one.
-
-Dashboards are read-only — a beautiful chart, and the actual decision left to
-you at 9:20am. Naive bots do the opposite: a signal fires and an order goes out
-against a price that may be thirty seconds stale, on a spread nobody checked, at
-a size nobody sized. The gap between *deciding* to trade and *placing* that
-trade is where retail systems quietly lose money.
-
-The investing side is worse. Goal calculators ask for an expected return you
-have no basis to justify, then produce a monthly number disconnected from what
-you actually own. Nothing warns you the goal is unreachable. Nothing tells you
-which holding is quietly working against it.
-
-### The approach
-
-**It executes, and it explains.** Not a dashboard that suggests — it places
-entries, stop-losses, resting/OCO exits and position management on its own
-schedule, and every order crosses a guard allowed to say no.
-
-Alongside it, the part most trading systems don't have at all: an investor brain
-you talk to in plain sentences. *"I want 10 crores in 15 years."* It works out
-what that requires, checks it against the real compounding record of what you
-own, and hands back a plan you edit line by line before anything is saved.
+```
+scan universe → indicators & regime → swarm deliberation (3 agents, veto)
+   → evidence fusion vs memory → risk manager → execution guard (fails closed)
+   → entry + stop/OCO → live position management → trailing stop → exit
+   → end-of-day self-debrief → memory → tomorrow's decisions
+```
 
 **`algo.mode=paper` is the default — simulated fills against live prices.
 `algo.mode=live` sends real orders with real money.** One property is the entire
-boundary, and it defaults to the safe side.
+boundary between them, and it defaults to the safe side.
 
-### The guard, in detail
+## The swarm — three different models, three different jobs
 
-`ExecutionGuard` sits between every decision and the broker and **fails closed**:
-re-quotes from the freshest source (live tick ≤10s, else fresh REST, else a ≤30s
-tick — nothing fresher, no trade); aborts above a 0.15% spread; kills the trade
-on a volatility burst, or when drift drops risk:reward below 1.8 against the
-*original* structural levels; sizes by real rupee risk so drift automatically
-shrinks the position at constant risk; and enforces the ATR stop floor above.
+Most "AI trading" is one prompt to one model. Here a trade must survive three
+specialists, each running on a model **chosen for its cognitive job and its
+cost**:
 
-Every one of those is a decision to *not* trade — the expensive kind of
-discipline to build, and the reason most retail bots skip it.
+| Agent | Model tier | Reads | Decides |
+|---|---|---|---|
+| **Scout** | fastest (Groq → Gemini Flash) | live news, sentiment, regional-language press | is the news environment hostile or supportive *for this symbol* |
+| **Quant** | cheapest bulk (DeepSeek → Gemini) | price, volume, mathematical structure only | is the edge real, or is this noise |
+| **Risk Officer** | smartest (Claude → Gemini Pro) | everything, adversarially | what's the hidden danger — and it holds a **veto** |
 
-### Knowledge, not prompt-stuffing
+Two things make this more than theatre:
 
-Trading knowledge lives in versioned markdown modules under a token budget, and
-each decision type loads only what it needs. The premise: the model already
-knows the canon from training, so these *activate* the right part rather than
-teaching it. Every module ends in **disqualifiers** — when its own playbook must
-not be used. Knowing when a play is off is worth more than the play.
+**They vote blind.** Each agent sees only its own brief, never the others'
+output. One model's hallucination cannot cascade into the others' reasoning —
+which is precisely what happens when you chain agents in a pipeline.
+
+**The veto is real.** An unrebutted danger flagged by the Risk Officer kills the
+trade regardless of how confident the other two were. Paying for the most
+expensive model specifically to have it say *no* is the opposite of how these
+systems are usually built.
+
+Disagreement is written to a decision ledger, not averaged into a single
+comfortable number.
+
+## It remembers being wrong
+
+At the end of each session the system debriefs itself — what it did, what
+worked, what must not be repeated — and those lessons are injected into the next
+session's decisions, keyed by **market regime**, so "what usually happens to this
+setup in a choppy tape" is answered from its own history rather than a hunch.
+
+It has caught its own bugs this way. One debrief flagged an order-retry loop
+hammering the same symbol eight times in 2.5 hours at nearly identical prices,
+and separately caught a contradiction between the macro regime label and the
+per-stock one. Neither was in a bug report — the system found them in itself.
+
+## The guard that fails closed
+
+Between every decision and the broker sits `ExecutionGuard`:
+
+- **Re-quotes at order time** — live tick (≤10s), else fresh REST, else a ≤30s
+  tick. Nothing fresher than that and the trade is **rejected**, never placed on
+  stale data.
+- **Spread gate** — aborts above 0.15% of LTP; when depth is unavailable the
+  gate is skipped *loudly*, logged, never silently.
+- **Drift rules** — a volatility burst aborts; if price drifted toward target,
+  risk:reward is recomputed against the *original* structural levels and the
+  trade dies below 1.8.
+- **Risk-based sizing** — quantity from actual rupee risk against the re-quoted
+  stop, so drift automatically shrinks size at constant risk.
+- **ATR stop floor** — a minimum stop distance of 1.5×ATR, *the same rule the
+  backtester uses*.
+
+That last one sounds like a detail. It isn't. When the live path accepts a stop
+the backtest would never have taken, every backtest number you own describes a
+strategy that never actually runs — and nothing tells you, because nothing
+compares the two. Enforcing one rule across both is the difference between
+having evidence and having a screenshot.
+
+Every one of those rules is a decision to *not* trade. That's the expensive kind
+of discipline to build, and the reason most retail bots skip it.
+
+---
+
+## The other half: a portfolio brain you argue with
+
+The same engine drives a long-horizon investor side, and it does things I went
+looking for in retail tools before building them.
+
+**The AI is never the source of a number.** Required return, CAGR over both 5
+and 10 years, drift, drawdown, real-terms erosion — computed in Java *before*
+the model sees them. It reasons freely and may argue with the numbers out loud,
+but where its figures diverge from the computed ones the gap is shown, not
+silently resolved. One button recomputes the whole plan independently.
+
+**It tells you the goal is impossible.** Ask most calculators for ₹10 crores in
+15 years and they quietly assume 12% and hand you a monthly figure. This solves
+for the return actually required, compares it against what your holdings have
+genuinely delivered, and opens with "not with this portfolio" when that's true.
+
+**Five goals can't spend the same money.** Every goal tracker measures each goal
+against your whole portfolio, so five goals and one account report five goals
+comfortably on track — funded by the same rupees. Here shares are attributed by
+unit count, over-allocation is rejected with what's actually free, and whatever
+is unassigned says so.
+
+**The tax bill sits next to the sell recommendation** — not in a footnote.
+
+**Knowledge, not prompt-stuffing.** Trading doctrine lives in versioned markdown
+modules under a token budget; each decision type loads only what it needs. The
+premise is that the model already knows the canon from training — these
+*activate* the right part. Every module ends in **disqualifiers**: when its own
+playbook must not be used. Knowing when a play is off is worth more than the
+play.
 
 **Anything, anywhere.** Equities, ETFs, index and mutual fund schemes,
 commodities and global indices resolve through one history pipeline, so the same
 analysis runs on a domestic small-cap, on gold, or on a US index.
 
-### In plain terms
-
-Most investing apps show you what happened. This one argues with you about what
-to do, and shows its working.
-
-Ask whether a stock is worth owning and it answers from that company's real
-ten-year record, not a vibe. Ask for a number it can't reach and it says so
-first, instead of flattering you with a spreadsheet.
-
-### Architecture
+## Architecture
 
 Spring Boot with a deliberately partitioned scheduler — a slow news or LLM call
 must never block the trading cycle, so they run on separate pools. LLM usage
-under a hard daily call budget, with model tier chosen per task (cheap and fast
-for routine work, the strongest model as an explicit, costed opt-in).
-PostgreSQL for trades, decisions, goals and conversation memory. WebAuthn
-passkey auth, WebSocket price streaming, React front end, Docker Compose for
-local infra, separate backend/frontend/e2e CI.
+under a hard daily call budget, model tier chosen per task. PostgreSQL for
+trades, decisions, goals and conversation memory. WebAuthn passkey auth,
+WebSocket price streaming, React front end, Docker Compose for local infra,
+separate backend/frontend/e2e CI.
 
 > **Worth knowing:** in live mode this places real orders with real money, and
 > no guard makes that safe — it makes it *less unsafe*. Nothing it produces is
@@ -248,6 +250,9 @@ local infra, separate backend/frontend/e2e CI.
 > account. Single-user today, and broker-agnostic by design — the execution
 > layer is adapter-shaped, so any brokerage with an API is one adapter away, and
 > that's the roadmap.
+
+---
+
 
 ---
 
