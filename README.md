@@ -139,9 +139,9 @@ cost**:
 
 | Agent | Model tier | Reads | Decides |
 |---|---|---|---|
-| **Scout** | fastest (Groq → Gemini Flash) | live news, sentiment, regional-language press | is the news environment hostile or supportive *for this symbol* |
-| **Quant** | cheapest bulk (DeepSeek → Gemini) | price, volume, mathematical structure only | is the edge real, or is this noise |
-| **Risk Officer** | smartest (Claude → Gemini Pro) | everything, adversarially | what's the hidden danger — and it holds a **veto** |
+| **Scout** | fastest | live news, sentiment, regional-language press | is the news environment hostile or supportive *for this symbol* |
+| **Quant** | cheapest bulk | price, volume, mathematical structure only | is the edge real, or is this noise |
+| **Risk Officer** | smartest | everything, adversarially | what's the hidden danger — and it holds a **veto** |
 
 Two things make this more than theatre:
 
